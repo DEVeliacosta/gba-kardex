@@ -11,6 +11,12 @@ from apps.production.models import ProductionProcess
 
 from .models import Pallet, Product, StockBalance, StockMovement
 
+from apps.accounts.roles import (
+    OPERATOR,
+    SUPERVISOR,
+    has_role,
+)
+
 
 MovementType = StockMovement.MovementType
 
@@ -342,26 +348,18 @@ def _update_purchase_order_status(order):
 #Implementar permisos e idempotencia
 #Validaciones de seguridad
 def _validate_permissions(user, movement_type):
-    if not user.is_authenticated or not user.is_active:
-        raise PermissionDenied("Usuario no autorizado.")
-
-    if user.is_superuser:
-        return
-
-    roles = set(
-        user.groups.values_list("name", flat=True)
-    )
 
     if movement_type in ADJUSTMENT_TYPES:
-        if "Supervisor" not in roles:
+        if not has_role(user, SUPERVISOR):
             raise PermissionDenied(
                 "Solo un supervisor puede realizar ajustes."
             )
 
-    elif not roles.intersection({"Operador", "Supervisor"}):
+    elif not has_role(user, OPERATOR, SUPERVISOR):
         raise PermissionDenied(
             "El usuario no tiene permiso para capturar movimientos."
         )
+
 
 
 def _get_existing_movement(movement, production_reference):
