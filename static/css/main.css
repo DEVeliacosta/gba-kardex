@@ -1,0 +1,87 @@
+:root {
+    --gba-primary: #195b46;
+    --gba-primary-dark: #124535;
+    --gba-background: #f4f6f8;
+    --gba-text: #24332d;
+}
+
+body {
+    background-color: var(--gba-background);
+    color: var(--gba-text);
+    min-height: 100vh;
+}
+
+.app-navbar {
+    background-color: var(--gba-primary);
+    min-height: 65px;
+}
+
+.navbar-brand {
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.login-wrapper {
+    min-height: calc(100vh - 48px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 430px;
+    border-radius: 16px;
+}
+
+.brand-symbol {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--gba-primary);
+    color: white;
+    font-size: 26px;
+    font-weight: 700;
+    width: 80px;
+    height: 80px;
+    border-radius: 16px;
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--gba-primary);
+    --bs-btn-border-color: var(--gba-primary);
+    --bs-btn-hover-bg: var(--gba-primary-dark);
+    --bs-btn-hover-border-color: var(--gba-primary-dark);
+    --bs-btn-active-bg: var(--gba-primary-dark);
+    --bs-btn-active-border-color: var(--gba-primary-dark);
+}
+
+.module-card {
+    border: 1px solid #e2e8e5;
+    border-radius: 12px;
+    transition: box-shadow 0.2s ease;
+}
+
+.module-card:hover {
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.06);
+}
+
+.form-control,
+.form-select {
+    min-height: 44px;
+}
+
+@media (max-width: 576px) {
+
+    h1 {
+        font-size: 1.6rem;
+    }
+
+    .navbar-brand {
+        font-size: 1rem;
+    }
+
+    .login-card {
+        border-radius: 12px;
+    }
+}

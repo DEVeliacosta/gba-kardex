@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+
+{% block title %}
+    Inicio | GBA Kardex
+{% endblock %}
+
+{% block content %}
+
+<div class="mb-4">
+
+    <h1 class="fw-bold">
+        Bienvenido, {{ user.first_name|default:user.username }}
+    </h1>
+
+    <p class="text-secondary">
+        Sistema de control de inventarios del Almacén Central.
+    </p>
+
+    {% for group in user.groups.all %}
+
+    <span class="badge text-bg-secondary">
+        {{ group.name }}
+    </span>
+
+    {% endfor %}
+
+</div>
+
+<div class="row g-3">
+
+    {% if can_capture %}
+
+    <div class="col-12 col-md-6 col-lg-4">
+
+        <div class="card module-card h-100">
+
+            <div class="card-body p-4">
+
+                <h5>Capturar movimiento</h5>
+
+                <p class="text-secondary">
+                    Registrar entradas, salidas y traspasos de tarimas.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+    {% if can_adjust %}
+
+    <div class="col-12 col-md-6 col-lg-4">
+
+        <div class="card module-card h-100">
+
+            <div class="card-body p-4">
+
+                <h5>Ajustes de inventario</h5>
+
+                <p class="text-secondary">
+                    Corregir existencias con un motivo registrado.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+    {% if can_view_reports %}
+
+    <div class="col-12 col-md-6 col-lg-4">
+
+        <div class="card module-card h-100">
+
+            <div class="card-body p-4">
+
+                <h5>Kardex</h5>
+
+                <p class="text-secondary">
+                    Consultar el historial por producto y tarima.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+
+        <div class="card module-card h-100">
+
+            <div class="card-body p-4">
+
+                <h5>Existencias</h5>
+
+                <p class="text-secondary">
+                    Consultar inventario por almacén y producto.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+    {% if can_view_orders %}
+
+    <div class="col-12 col-md-6 col-lg-4">
+
+        <div class="card module-card h-100">
+
+            <div class="card-body p-4">
+
+                <h5>Órdenes de clientes</h5>
+
+                <p class="text-secondary">
+                    Consultar órdenes y su estado de surtido.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+    {% if can_manage_catalogs %}
+
+    <div class="col-12 col-md-6 col-lg-4">
+
+        <div class="card module-card h-100">
+
+            <div class="card-body p-4">
+
+                <h5>Catálogos</h5>
+
+                <p class="text-secondary">
+                    Administrar productos y almacenes.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+</div>
+
+{% endblock %}
