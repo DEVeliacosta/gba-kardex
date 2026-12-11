@@ -41,6 +41,7 @@ class ProductionProcess(models.Model):
             ),
         ]
 
+    #Decorador para utilizar un metodo como un campo "como un campo computado"
     @property
     def is_finished(self):
         return self.finished_at is not None
