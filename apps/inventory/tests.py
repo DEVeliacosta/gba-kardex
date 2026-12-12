@@ -10,6 +10,15 @@ from .models import Product, Warehouse, Pallet
 from .models import StockBalance, StockMovement
 from .services import register_movement
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.urls import reverse
+
+from apps.accounts.roles import (
+    OPERATOR,
+    MANAGEMENT,
+)
+
 
 class StockMovementTests(TestCase):
 
@@ -158,3 +167,198 @@ class StockMovementTests(TestCase):
         )
 
         self.assertEqual(StockMovement.objects.count(), 2)
+
+class MovementCaptureTests(TestCase):
+
+    def setUp(self):
+
+        self.user = get_user_model().objects.create_user(
+            username="capture_operator",
+            password="test_password",
+        )
+
+        group = Group.objects.create(
+            name=OPERATOR
+        )
+
+        self.user.groups.add(group)
+
+        self.product = Product.objects.create(
+            code="FRESCA-TEST",
+            name="Fresa fresca",
+            cut=Product.Cut.FRESH,
+            sugar=Product.Sugar.NATURAL,
+            presentation=Product.Presentation.BULK,
+            unit=Product.Unit.KG,
+        )
+
+        self.warehouse = Warehouse.objects.create(
+            code="WH-TEST",
+            name="Almacén de prueba",
+            warehouse_type=Warehouse.WarehouseType.FRESH,
+        )
+
+        self.url = reverse(
+            "inventory:movement_create"
+        )
+
+        self.client.force_login(self.user)
+
+    def receipt_data(self):
+
+        return {
+            "movement_type": (
+                StockMovement.MovementType.RECEIPT
+            ),
+            "new_pallet_code": "T-TEST-001",
+            "product": self.product.pk,
+            "quantity": "100.000",
+            "destination_warehouse": self.warehouse.pk,
+            "movement_at": timezone.localtime().strftime(
+                "%Y-%m-%dT%H:%M"
+            ),
+            "reference": "PRUEBA-WEB",
+            "idempotency_key": str(uuid.uuid4()),
+        }
+
+    def test_operator_can_open_capture(self):
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_receipt_creates_pallet_and_movement(self):
+
+        response = self.client.post(
+            self.url,
+            self.receipt_data(),
+        )
+
+        self.assertRedirects(response, self.url)
+
+        pallet = Pallet.objects.get(
+            code="T-TEST-001"
+        )
+
+        balance = StockBalance.objects.get(
+            pallet=pallet,
+            warehouse=self.warehouse,
+        )
+
+        self.assertEqual(
+            balance.quantity,
+            Decimal("100.000"),
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            1,
+        )
+
+    def test_duplicate_post_does_not_increase_stock(self):
+
+        data = self.receipt_data()
+
+        first = self.client.post(self.url, data)
+
+        second = self.client.post(self.url, data)
+
+        self.assertRedirects(first, self.url)
+
+        self.assertRedirects(second, self.url)
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            1,
+        )
+
+        self.assertEqual(
+            Pallet.objects.count(),
+            1,
+        )
+
+        balance = StockBalance.objects.get()
+
+        self.assertEqual(
+            balance.quantity,
+            Decimal("100.000"),
+        )
+
+    def test_invalid_receipt_does_not_create_pallet(self):
+
+        data = self.receipt_data()
+
+        data["quantity"] = "-100"
+
+        response = self.client.post(self.url, data)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            response.context["form"].errors
+        )
+
+        self.assertEqual(
+            Pallet.objects.count(),
+            0,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            0,
+        )
+
+    def test_operator_cannot_register_adjustment(self):
+
+        data = self.receipt_data()
+
+        data["movement_type"] = (
+            StockMovement.MovementType.ADJUSTMENT_IN
+        )
+
+        data["reason"] = "Prueba sin autorización"
+
+        response = self.client.post(self.url, data)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertIn(
+            "movement_type",
+            response.context["form"].errors,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            0,
+        )
+
+    def test_management_cannot_capture(self):
+
+        user = get_user_model().objects.create_user(
+            username="capture_management",
+            password="test_password",
+        )
+
+        group = Group.objects.create(
+            name=MANAGEMENT
+        )
+
+        user.groups.add(group)
+
+        self.client.force_login(user)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 403)
+
+        response = self.client.post(
+            self.url,
+            self.receipt_data(),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            0,
+        )
