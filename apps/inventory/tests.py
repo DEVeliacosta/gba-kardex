@@ -49,6 +49,12 @@ from apps.orders.models import (
 
 from apps.production.models import ProductionProcess
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import connections, close_old_connections
+from django.test import TransactionTestCase
+
 class StockMovementTests(TestCase):
 
     def setUp(self):
@@ -1995,4 +2001,189 @@ class MovementHistoryTests(TestCase):
         self.assertEqual(
             StockMovement.objects.count(),
             initial_count,
+        )
+
+class ConcurrencyTests(TransactionTestCase):
+
+    def setUp(self):
+
+        call_command(
+            "seed_demo",
+            stdout=StringIO(),
+        )
+
+        self.supervisor = (
+            get_user_model().objects.get(
+                username="supervisor"
+            )
+        )
+
+        self.pallet = Pallet.objects.get(
+            code="T-102"
+        )
+
+        self.warehouse = Warehouse.objects.get(
+            code="WH-EXT"
+        )
+
+    def get_quantity(self):
+
+        return StockBalance.objects.get(
+            pallet=self.pallet,
+            warehouse=self.warehouse,
+        ).quantity
+
+    def run_concurrently(self, operation):
+
+        barrier = Barrier(2)
+
+        def worker(index):
+
+            close_old_connections()
+
+            try:
+
+                barrier.wait(timeout=10)
+
+                with transaction.atomic():
+
+                    with connections["default"].cursor() as cursor:
+
+                        cursor.execute(
+                            "SET LOCAL lock_timeout = '5s'"
+                        )
+
+                    return operation(index)
+
+            finally:
+
+                connections.close_all()
+
+        with ThreadPoolExecutor(
+            max_workers=2
+        ) as executor:
+
+            futures = [
+                executor.submit(worker, index)
+                for index in range(2)
+            ]
+
+            return [
+                future.result(timeout=20)
+                for future in futures
+            ]
+    def test_concurrent_movements_cannot_create_negative_stock(self):
+
+        initial_count = StockMovement.objects.count()
+
+        def operation(index):
+
+            try:
+
+                movement = register_movement(
+                    movement_type=(
+                        StockMovement.MovementType.ADJUSTMENT_OUT
+                    ),
+                    pallet=self.pallet,
+                    quantity=Decimal("20"),
+                    source_warehouse=self.warehouse,
+                    user=self.supervisor,
+                    reason=f"Prueba concurrente {index}",
+                    movement_at=timezone.now(),
+                    idempotency_key=uuid.uuid4(),
+                )
+
+                return ("success", movement.pk)
+
+            except ValidationError as error:
+
+                return ("rejected", str(error))
+
+        results = self.run_concurrently(
+            operation
+        )
+
+        statuses = [
+            result[0]
+            for result in results
+        ]
+
+        self.assertCountEqual(
+            statuses,
+            [
+                "success",
+                "rejected",
+            ],
+        )
+
+        rejected = next(
+            result
+            for result in results
+            if result[0] == "rejected"
+        )
+
+        self.assertIn(
+            "Existencia insuficiente",
+            rejected[1],
+        )
+
+        self.assertEqual(
+            self.get_quantity(),
+            Decimal("4"),
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count + 1,
+        )
+
+    def test_concurrent_duplicate_movement_is_saved_once(self):
+
+        initial_count = StockMovement.objects.count()
+
+        key = uuid.uuid4()
+
+        movement_at = timezone.now()
+
+        def operation(index):
+
+            movement = register_movement(
+                movement_type=(
+                    StockMovement.MovementType.RECEIPT
+                ),
+                pallet=self.pallet,
+                quantity=Decimal("10"),
+                destination_warehouse=self.warehouse,
+                user=self.supervisor,
+                movement_at=movement_at,
+                reference="PRUEBA-CONCURRENCIA",
+                idempotency_key=key,
+            )
+
+            return movement.pk
+
+        results = self.run_concurrently(
+            operation
+        )
+
+        self.assertEqual(
+            results[0],
+            results[1],
+        )
+
+        self.assertEqual(
+            StockMovement.objects.filter(
+                idempotency_key=key
+            ).count(),
+            1,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count + 1,
+        )
+
+        self.assertEqual(
+            self.get_quantity(),
+            Decimal("34"),
         )
