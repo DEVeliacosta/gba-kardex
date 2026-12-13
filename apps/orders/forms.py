@@ -5,7 +5,10 @@ from django.forms import (
 
 from django.core.exceptions import ValidationError
 
-from apps.inventory.forms import BootstrapModelForm
+from apps.inventory.forms import (
+    BootstrapModelForm,
+    product_label,
+)
 from apps.inventory.models import Product
 
 from .models import (
@@ -13,6 +16,7 @@ from .models import (
     PurchaseOrderLine,
 )
 
+from django import forms
 
 class PurchaseOrderForm(BootstrapModelForm):
 
@@ -25,6 +29,42 @@ class PurchaseOrderForm(BootstrapModelForm):
             "customer",
         ]
 
+class ProductUnitSelect(forms.Select):
+
+    def create_option(
+        self,
+        name,
+        value,
+        label,
+        selected,
+        index,
+        subindex=None,
+        attrs=None,
+    ):
+
+        option = super().create_option(
+            name,
+            value,
+            label,
+            selected,
+            index,
+            subindex=subindex,
+            attrs=attrs,
+        )
+
+        product = getattr(
+            value,
+            "instance",
+            None,
+        )
+
+        if product is not None:
+
+            option["attrs"]["data-unit"] = (
+                product.get_unit_display()
+            )
+
+        return option
 
 class PurchaseOrderLineForm(BootstrapModelForm):
 
@@ -37,6 +77,10 @@ class PurchaseOrderLineForm(BootstrapModelForm):
             "quantity",
         ]
 
+        widgets = {
+            "product": ProductUnitSelect(),
+        }
+
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
@@ -45,6 +89,10 @@ class PurchaseOrderLineForm(BootstrapModelForm):
             Product.objects.filter(
                 is_active=True
             ).order_by("code")
+        )
+
+        self.fields["product"].label_from_instance = (
+            product_label
         )
 
     def clean(self):

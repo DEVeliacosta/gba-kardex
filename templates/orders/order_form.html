@@ -96,7 +96,7 @@
 
                     <div class="row g-3">
 
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-5">
 
                             <label class="form-label">
                                 Producto
@@ -107,7 +107,7 @@
 
                         </div>
 
-                        <div class="col-12 col-md-4">
+                        <div class="col-12 col-md-3">
 
                             <label class="form-label">
                                 Cantidad
@@ -118,7 +118,22 @@
 
                         </div>
 
-                        <div class="col-12 col-md-2">
+                        <div class="col-6 col-md-2">
+
+                            <label class="form-label">
+                                Unidad
+                            </label>
+
+                            <div class="form-control bg-light"
+                                data-role="product-unit">
+
+                                —
+
+                            </div>
+
+                        </div>
+
+                        <div class="col-6 col-md-2">
 
                             <label class="form-label">
                                 Omitir línea
@@ -181,27 +196,44 @@
 
         <div class="row g-3">
 
-            <div class="col-12 col-md-6">
+            <div class="col-12 col-md-5">
 
                 <label class="form-label">
                     Producto
                 </label>
 
                 {{ line_form.product }}
+                {{ line_form.product.errors }}
 
             </div>
 
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-3">
 
                 <label class="form-label">
                     Cantidad
                 </label>
 
                 {{ line_form.quantity }}
+                {{ line_form.quantity.errors }}
 
             </div>
 
-            <div class="col-12 col-md-2">
+            <div class="col-6 col-md-2">
+
+                <label class="form-label">
+                    Unidad
+                </label>
+
+                <div class="form-control bg-light"
+                    data-role="product-unit">
+
+                    —
+
+                </div>
+
+            </div>
+
+            <div class="col-6 col-md-2">
 
                 <label class="form-label">
                     Omitir línea

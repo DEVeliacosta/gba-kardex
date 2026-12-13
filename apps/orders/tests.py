@@ -241,3 +241,25 @@ class PurchaseOrderTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_product_options_include_name_and_unit(self):
+
+        response = self.client.get(
+            reverse("orders:order_create")
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        self.assertContains(
+            response,
+            f"{self.product.name} [{self.product.code}]",
+        )
+
+        self.assertContains(
+            response,
+            f'data-unit="{self.product.get_unit_display()}"',
+        )
+

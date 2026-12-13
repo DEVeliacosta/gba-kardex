@@ -33,6 +33,10 @@ from openpyxl import load_workbook
 
 from .reports import get_stock_rows
 
+from apps.orders.models import PurchaseOrder
+
+from .forms import MovementForm
+
 class StockMovementTests(TestCase):
 
     def setUp(self):
@@ -994,3 +998,174 @@ class StockReportTests(TestCase):
         )
 
         workbook.close()
+
+class ShipmentSelectorTests(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+
+        call_command(
+            "seed_demo",
+            stdout=StringIO(),
+        )
+
+        cls.operator = (
+            get_user_model().objects.get(
+                username="operador"
+            )
+        )
+
+        cls.open_order = PurchaseOrder.objects.get(
+            number="PO-310"
+        )
+
+        cls.fulfilled_order = PurchaseOrder.objects.get(
+            number="PO-305"
+        )
+
+        cls.cancelled_order = PurchaseOrder.objects.create(
+            number="PO-CANCEL-TEST",
+            customer="Cliente de prueba",
+            status=PurchaseOrder.Status.CANCELLED,
+        )
+
+        cls.movement = StockMovement.objects.get(
+            purchase_order=cls.fulfilled_order,
+            movement_type=StockMovement.MovementType.SHIPMENT,
+        )
+
+        cls.url = reverse(
+            "inventory:movement_create"
+        )
+
+    def setUp(self):
+
+        self.client.force_login(
+            self.operator
+        )
+
+    def shipment_data(self):
+
+        movement = self.movement
+
+        return {
+            "movement_type": movement.movement_type,
+            "pallet": movement.pallet_id,
+            "quantity": str(movement.quantity),
+            "source_warehouse": movement.source_warehouse_id,
+            "purchase_order": movement.purchase_order_id,
+            "movement_at": timezone.localtime(
+                movement.movement_at
+            ).strftime("%Y-%m-%dT%H:%M"),
+            "reference": movement.reference,
+            "idempotency_key": str(
+                movement.idempotency_key
+            ),
+        }
+
+    def test_new_form_shows_only_open_orders(self):
+
+        form = MovementForm(
+            user=self.operator
+        )
+
+        orders = form.fields[
+            "purchase_order"
+        ].queryset
+
+        self.assertEqual(
+            list(orders),
+            [self.open_order],
+        )
+
+    def test_fulfilled_order_accepts_valid_retry(self):
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        response = self.client.post(
+            self.url,
+            self.shipment_data(),
+        )
+
+        self.assertRedirects(
+            response,
+            self.url,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+        balance = StockBalance.objects.get(
+            pallet=self.movement.pallet,
+            warehouse=self.movement.source_warehouse,
+        )
+
+        self.assertEqual(
+            balance.quantity,
+            Decimal("20"),
+        )
+
+    def test_fulfilled_order_rejects_new_operation(self):
+
+        data = self.shipment_data()
+
+        data["idempotency_key"] = str(
+            uuid.uuid4()
+        )
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        response = self.client.post(
+            self.url,
+            data,
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        self.assertIn(
+            "purchase_order",
+            response.context["form"].errors,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+    def test_retry_with_modified_quantity_is_rejected(self):
+
+        data = self.shipment_data()
+
+        data["quantity"] = "10"
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        response = self.client.post(
+            self.url,
+            data,
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        self.assertTrue(
+            response.context["form"].non_field_errors()
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )

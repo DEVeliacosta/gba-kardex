@@ -16,8 +16,20 @@ from apps.inventory.models import (
 
 from apps.orders.models import PurchaseOrder
 
+from django.db.models import Q
+
 
 MovementType = StockMovement.MovementType
+
+def product_label(product):
+    return f"{product.name} [{product.code}]"
+
+
+def pallet_label(pallet):
+    return (
+        f"{pallet.code} - "
+        f"{product_label(pallet.product)}"
+    )
 
 class MovementForm(forms.Form):
 
@@ -114,8 +126,7 @@ class MovementForm(forms.Form):
         )
 
         self.fields["pallet"].label_from_instance = (
-            lambda pallet:
-                f"{pallet.code} - {pallet.product.code}"
+                pallet_label
         )
 
         self.fields["product"].queryset = (
@@ -123,6 +134,9 @@ class MovementForm(forms.Form):
             .order_by("code")
         )
 
+        self.fields["product"].label_from_instance = (
+            product_label
+        )
         warehouses = Warehouse.objects.filter(
             is_active=True
         ).order_by("name")
@@ -135,11 +149,52 @@ class MovementForm(forms.Form):
             warehouses
         )
 
+        order_filter = Q(
+            status=PurchaseOrder.Status.OPEN
+        )
+
+        if self.is_bound:
+
+            raw_key = self.data.get(
+                self.add_prefix("idempotency_key")
+            )
+
+            try:
+
+                key = uuid.UUID(str(raw_key))
+
+            except (ValueError, TypeError):
+
+                key = None
+
+            if key is not None:
+
+                existing_order_id = (
+                    StockMovement.objects.filter(
+                        idempotency_key=key,
+                        created_by=user,
+                        movement_type=MovementType.SHIPMENT,
+                    )
+                    .values_list(
+                        "purchase_order_id",
+                        flat=True,
+                    )
+                    .first()
+                )
+
+                if existing_order_id is not None:
+
+                    order_filter |= Q(
+                        pk=existing_order_id,
+                        status=PurchaseOrder.Status.FULFILLED,
+                    )
+
         self.fields["purchase_order"].queryset = (
-            PurchaseOrder.objects.exclude(
-                status=PurchaseOrder.Status.CANCELLED
+            PurchaseOrder.objects.filter(
+                order_filter
             ).order_by("number")
         )
+
 
         if not has_role(user, SUPERVISOR):
 
@@ -473,13 +528,11 @@ class KardexFilterForm(forms.Form):
         )
 
         self.fields["product"].label_from_instance = (
-            lambda product:
-                f"{product.code} - {product.name}"
+            product_label
         )
 
         self.fields["pallet"].label_from_instance = (
-            lambda pallet:
-                f"{pallet.code} - {pallet.product.code}"
+            pallet_label
         )
 
         for field in self.fields.values():
@@ -545,8 +598,7 @@ class StockReportFilterForm(forms.Form):
         )
 
         self.fields["product"].label_from_instance = (
-            lambda product:
-                f"{product.code} - {product.name}"
+            product_label
         )
 
         self.fields["warehouse"].widget.attrs[

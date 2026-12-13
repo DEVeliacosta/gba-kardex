@@ -24,11 +24,58 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
     }
 
+    function updateUnit(row) {
+
+        const product = row.querySelector(
+            'select[name$="-product"]'
+        );
+
+        const unit = row.querySelector(
+            '[data-role="product-unit"]'
+        );
+
+        if (!product || !unit) {
+            return;
+        }
+
+        const selectedOption = (
+            product.selectedOptions[0]
+        );
+
+        unit.textContent = (
+            selectedOption?.dataset.unit || "—"
+        );
+    }
+
+    container.querySelectorAll(
+        ".order-line"
+    ).forEach(updateUnit);
+
+    container.addEventListener("change", (event) => {
+
+        if (!event.target.matches(
+            'select[name$="-product"]'
+        )) {
+            return;
+        }
+
+        const row = event.target.closest(
+            ".order-line"
+        );
+
+        if (row) {
+            updateUnit(row);
+        }
+
+    });
+
     button.addEventListener("click", () => {
 
         const index = Number(totalForms.value);
 
-        const maximum = Number(maxForms?.value || 20);
+        const maximum = Number(
+            maxForms?.value || 20
+        );
 
         if (index >= maximum) {
             return;
@@ -45,6 +92,10 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         totalForms.value = index + 1;
+
+        updateUnit(
+            container.lastElementChild
+        );
 
         if (Number(totalForms.value) >= maximum) {
 
