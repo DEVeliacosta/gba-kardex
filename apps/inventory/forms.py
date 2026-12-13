@@ -442,3 +442,72 @@ class WarehouseForm(BootstrapModelForm):
             "warehouse_type",
             "is_active",
         ]
+
+class KardexFilterForm(forms.Form):
+
+    product = forms.ModelChoiceField(
+        label="Producto",
+        queryset=Product.objects.none(),
+        required=False,
+        empty_label="Todos los productos",
+    )
+
+    pallet = forms.ModelChoiceField(
+        label="Tarima",
+        queryset=Pallet.objects.none(),
+        required=False,
+        empty_label="Todas las tarimas",
+    )
+
+    def __init__(self, *args, **kwargs):
+
+        super().__init__(*args, **kwargs)
+
+        self.fields["product"].queryset = (
+            Product.objects.order_by("code")
+        )
+
+        self.fields["pallet"].queryset = (
+            Pallet.objects.select_related("product")
+            .order_by("code")
+        )
+
+        self.fields["product"].label_from_instance = (
+            lambda product:
+                f"{product.code} - {product.name}"
+        )
+
+        self.fields["pallet"].label_from_instance = (
+            lambda pallet:
+                f"{pallet.code} - {pallet.product.code}"
+        )
+
+        for field in self.fields.values():
+
+            field.widget.attrs["class"] = "form-select"
+
+    def clean(self):
+
+        cleaned_data = super().clean()
+
+        product = cleaned_data.get("product")
+
+        pallet = cleaned_data.get("pallet")
+
+        if not product and not pallet:
+
+            raise forms.ValidationError(
+                "Selecciona un producto o una tarima."
+            )
+
+        if product and pallet:
+
+            if pallet.product_id != product.pk:
+
+                self.add_error(
+                    "pallet",
+                    "La tarima no pertenece al producto seleccionado.",
+                )
+
+        return cleaned_data
+

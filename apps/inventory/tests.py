@@ -21,6 +21,11 @@ from apps.accounts.roles import (
 
 from apps.accounts.roles import SUPERVISOR
 
+from io import StringIO
+
+from django.core.management import call_command
+
+from .reports import get_kardex_rows
 
 class StockMovementTests(TestCase):
 
@@ -429,3 +434,206 @@ class CatalogTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+class KardexTests(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+
+        call_command(
+            "seed_demo",
+            stdout=StringIO(),
+        )
+
+        User = get_user_model()
+
+        cls.operator = User.objects.get(
+            username="operador"
+        )
+
+        cls.supervisor = User.objects.get(
+            username="supervisor"
+        )
+
+        cls.management = User.objects.get(
+            username="gerencia"
+        )
+
+        cls.pallet = Pallet.objects.get(
+            code="T-102"
+        )
+
+        cls.product = cls.pallet.product
+
+        cls.url = reverse("inventory:kardex")
+
+    def setUp(self):
+
+        self.client.force_login(
+            self.supervisor
+        )
+
+    def test_pallet_running_balance(self):
+
+        rows = get_kardex_rows(
+            pallet=self.pallet
+        )
+
+        self.assertEqual(len(rows), 3)
+
+        self.assertEqual(
+            [row["balance"] for row in rows],
+            [
+                Decimal("24"),
+                Decimal("24"),
+                Decimal("24"),
+            ],
+        )
+
+        self.assertEqual(
+            [row["delta"] for row in rows],
+            [
+                Decimal("24"),
+                Decimal("0"),
+                Decimal("0"),
+            ],
+        )
+
+    def test_iqf_has_no_operational_datetime(self):
+
+        pallet = Pallet.objects.get(
+            code="T-090"
+        )
+
+        rows = get_kardex_rows(
+            pallet=pallet
+        )
+
+        self.assertEqual(len(rows), 2)
+
+        self.assertIsNone(
+            rows[0]["movement"].movement_at
+        )
+
+        self.assertEqual(
+            rows[0]["balance"],
+            Decimal("40"),
+        )
+
+        self.assertEqual(
+            rows[1]["balance"],
+            Decimal("20"),
+        )
+
+    def test_product_kardex_combines_pallets(self):
+
+        pallet = Pallet.objects.create(
+            code="T-KARDEX-TEST",
+            product=self.product,
+        )
+
+        warehouse = Warehouse.objects.get(
+            code="WH-INT"
+        )
+
+        register_movement(
+            movement_type=(
+                StockMovement.MovementType.RECEIPT
+            ),
+            pallet=pallet,
+            quantity=Decimal("6"),
+            destination_warehouse=warehouse,
+            movement_at=timezone.now(),
+            user=self.operator,
+            idempotency_key=uuid.uuid4(),
+        )
+
+        rows = get_kardex_rows(
+            product=self.product
+        )
+
+        self.assertEqual(len(rows), 4)
+
+        self.assertEqual(
+            rows[-1]["balance"],
+            Decimal("30"),
+        )
+
+    def test_incompatible_filters_are_rejected(self):
+
+        another_pallet = Pallet.objects.get(
+            code="T-090"
+        )
+
+        response = self.client.get(
+            self.url,
+            {
+                "product": self.product.pk,
+                "pallet": another_pallet.pk,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        self.assertIn(
+            "pallet",
+            response.context["form"].errors,
+        )
+
+        self.assertFalse(
+            response.context["searched"]
+        )
+
+    def test_management_can_view_kardex(self):
+
+        self.client.force_login(
+            self.management
+        )
+
+        response = self.client.get(
+            self.url,
+            {
+                "pallet": self.pallet.pk,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        self.assertEqual(
+            response.context["total"],
+            Decimal("24"),
+        )
+
+    def test_operator_cannot_view_kardex(self):
+
+        self.client.force_login(
+            self.operator
+        )
+
+        response = self.client.get(
+            self.url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            403,
+        )
+
+    def test_kardex_requires_login(self):
+
+        self.client.logout()
+
+        response = self.client.get(
+            self.url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            302,
+        )

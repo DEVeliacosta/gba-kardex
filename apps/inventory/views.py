@@ -22,6 +22,13 @@ from django.shortcuts import get_object_or_404
 from .forms import ProductForm, WarehouseForm
 from .models import Product, Warehouse, StockMovement
 
+from decimal import Decimal
+
+from apps.accounts.roles import MANAGEMENT
+
+from .forms import KardexFilterForm
+from .reports import get_kardex_rows
+
 
 @login_required
 def movement_create(request):
@@ -434,5 +441,76 @@ def pallet_list(request):
                 "Unidad",
             ],
             "rows": rows,
+        },
+    )
+
+@login_required
+def kardex(request):
+
+    if not has_role(
+        request.user,
+        SUPERVISOR,
+        MANAGEMENT,
+    ):
+
+        raise PermissionDenied(
+            "No tienes permiso para consultar el Kardex."
+        )
+
+    form = KardexFilterForm(
+        request.GET or None
+    )
+
+    rows = []
+
+    total = Decimal("0")
+
+    searched = False
+
+    scope_label = ""
+
+    unit_label = ""
+
+    if form.is_bound and form.is_valid():
+
+        product = form.cleaned_data.get("product")
+
+        pallet = form.cleaned_data.get("pallet")
+
+        rows = get_kardex_rows(
+            product=product,
+            pallet=pallet,
+        )
+
+        searched = True
+
+        if pallet is not None:
+
+            scope_label = pallet.code
+
+            unit_label = (
+                pallet.product.get_unit_display()
+            )
+
+        else:
+
+            scope_label = product.code
+
+            unit_label = product.get_unit_display()
+
+        if rows:
+
+            total = rows[-1]["balance"]
+
+    return render(
+        request,
+        "inventory/kardex.html",
+        {
+            "form": form,
+            "rows": rows,
+            "total": total,
+            "searched": searched,
+            "scope_label": scope_label,
+            "unit_label": unit_label,
         },
     )

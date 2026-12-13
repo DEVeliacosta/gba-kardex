@@ -56,4 +56,9 @@ urlpatterns = [
         name="pallet_list",
     ),
 
+    path(
+        "kardex/",
+        views.kardex,
+        name="kardex",
+    ),
 ]
