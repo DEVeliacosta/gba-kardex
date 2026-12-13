@@ -1,7 +1,9 @@
 from decimal import Decimal
 
 from .models import StockMovement
+from django.db.models import F, Sum
 
+from .models import Product, StockBalance
 
 def get_movement_delta(movement):
 
@@ -69,3 +71,62 @@ def get_kardex_rows(*, product=None, pallet=None):
         })
 
     return rows
+
+def get_stock_rows(
+    *,
+    warehouse=None,
+    product=None,
+    show_zero=False,
+):
+
+    balances = StockBalance.objects.all()
+
+    if warehouse is not None:
+
+        balances = balances.filter(
+            warehouse=warehouse
+        )
+
+    if product is not None:
+
+        balances = balances.filter(
+            pallet__product=product
+        )
+
+    rows = (
+        balances.values(
+            warehouse_code=F("warehouse__code"),
+            warehouse_name=F("warehouse__name"),
+            product_code=F("pallet__product__code"),
+            product_name=F("pallet__product__name"),
+            unit=F("pallet__product__unit"),
+        )
+        .annotate(
+            total=Sum("quantity")
+        )
+        .order_by(
+            "warehouse_code",
+            "product_code",
+        )
+    )
+
+    if not show_zero:
+
+        rows = rows.filter(
+            total__gt=0
+        )
+
+    unit_labels = dict(
+        Product.Unit.choices
+    )
+
+    result = list(rows)
+
+    for row in result:
+
+        row["unit_label"] = unit_labels.get(
+            row["unit"],
+            row["unit"],
+        )
+
+    return result

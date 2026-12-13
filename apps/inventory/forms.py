@@ -511,3 +511,53 @@ class KardexFilterForm(forms.Form):
 
         return cleaned_data
 
+class StockReportFilterForm(forms.Form):
+
+    warehouse = forms.ModelChoiceField(
+        label="Almacén",
+        queryset=Warehouse.objects.none(),
+        required=False,
+        empty_label="Todos los almacenes",
+    )
+
+    product = forms.ModelChoiceField(
+        label="Producto",
+        queryset=Product.objects.none(),
+        required=False,
+        empty_label="Todos los productos",
+    )
+
+    show_zero = forms.BooleanField(
+        label="Incluir existencias en cero",
+        required=False,
+    )
+
+    def __init__(self, *args, **kwargs):
+
+        super().__init__(*args, **kwargs)
+
+        self.fields["warehouse"].queryset = (
+            Warehouse.objects.order_by("name")
+        )
+
+        self.fields["product"].queryset = (
+            Product.objects.order_by("code")
+        )
+
+        self.fields["product"].label_from_instance = (
+            lambda product:
+                f"{product.code} - {product.name}"
+        )
+
+        self.fields["warehouse"].widget.attrs[
+            "class"
+        ] = "form-select"
+
+        self.fields["product"].widget.attrs[
+            "class"
+        ] = "form-select"
+
+        self.fields["show_zero"].widget.attrs[
+            "class"
+        ] = "form-check-input"
+

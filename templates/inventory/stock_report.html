@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+
+{% block title %}
+    Existencias | GBA Kardex
+{% endblock %}
+
+{% block content %}
+
+<a href="{% url 'accounts:dashboard' %}"
+   class="text-decoration-none">
+
+    &larr; Volver al inicio
+
+</a>
+
+<div class="my-3">
+
+    <h1 class="fw-bold">
+        Reporte de existencias
+    </h1>
+
+    <p class="text-secondary">
+        Inventario actual por almacén y producto.
+    </p>
+
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+
+    <div class="card-body p-3 p-md-4">
+
+        <form method="get">
+
+            {% if form.non_field_errors %}
+
+            <div class="alert alert-danger">
+                {{ form.non_field_errors }}
+            </div>
+
+            {% endif %}
+
+            <div class="row g-3">
+
+                {% for field in form.visible_fields %}
+
+                    {% if field.name != "show_zero" %}
+
+                    <div class="col-12 col-md-6">
+
+                        <label
+                            for="{{ field.id_for_label }}"
+                            class="form-label">
+
+                            {{ field.label }}
+
+                        </label>
+
+                        {{ field }}
+
+                        {% for error in field.errors %}
+
+                        <div class="text-danger small">
+                            {{ error }}
+                        </div>
+
+                        {% endfor %}
+
+                    </div>
+
+                    {% endif %}
+
+                {% endfor %}
+
+                <div class="col-12">
+
+                    <div class="form-check">
+
+                        {{ form.show_zero }}
+
+                        <label
+                            for="{{ form.show_zero.id_for_label }}"
+                            class="form-check-label">
+
+                            {{ form.show_zero.label }}
+
+                        </label>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="d-grid d-md-flex gap-2 mt-3">
+
+                <button type="submit"
+                        class="btn btn-primary">
+
+                    Consultar existencias
+
+                </button>
+
+                <a href="{% url 'inventory:stock_report' %}"
+                   class="btn btn-outline-secondary">
+
+                    Limpiar filtros
+
+                </a>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+{% if not form.errors %}
+
+<div class="d-flex flex-wrap
+            justify-content-between
+            align-items-center gap-3 mb-3">
+
+    <p class="text-secondary mb-0">
+
+        {{ rows|length }} registros encontrados.
+
+    </p>
+
+    <a href="{% url 'inventory:stock_export' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"
+       class="btn btn-success">
+
+        Exportar a Excel (.xlsx)
+
+    </a>
+
+</div>
+
+<div class="card border-0 shadow-sm">
+
+    <div class="table-responsive">
+
+        <table class="table table-hover align-middle mb-0">
+
+            <thead class="table-light">
+
+                <tr>
+                    <th>Código almacén</th>
+                    <th>Almacén</th>
+                    <th>Código producto</th>
+                    <th>Producto</th>
+                    <th class="text-end">Existencia</th>
+                    <th>Unidad</th>
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                {% for row in rows %}
+
+                <tr>
+
+                    <td>{{ row.warehouse_code }}</td>
+
+                    <td>{{ row.warehouse_name }}</td>
+
+                    <td>{{ row.product_code }}</td>
+
+                    <td>{{ row.product_name }}</td>
+
+                    <td class="text-end fw-bold">
+
+                        {{ row.total|floatformat:3 }}
+
+                    </td>
+
+                    <td>{{ row.unit_label }}</td>
+
+                </tr>
+
+                {% empty %}
+
+                <tr>
+
+                    <td colspan="6"
+                        class="text-center text-secondary p-4">
+
+                        No existen registros para esta consulta.
+
+                    </td>
+
+                </tr>
+
+                {% endfor %}
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</div>
+
+{% endif %}
+
+{% endblock %}

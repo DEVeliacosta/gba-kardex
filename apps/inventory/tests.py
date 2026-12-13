@@ -27,6 +27,12 @@ from django.core.management import call_command
 
 from .reports import get_kardex_rows
 
+from io import BytesIO
+
+from openpyxl import load_workbook
+
+from .reports import get_stock_rows
+
 class StockMovementTests(TestCase):
 
     def setUp(self):
@@ -637,3 +643,354 @@ class KardexTests(TestCase):
             response.status_code,
             302,
         )
+
+
+class StockReportTests(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+
+        call_command(
+            "seed_demo",
+            stdout=StringIO(),
+        )
+
+        User = get_user_model()
+
+        cls.operator = User.objects.get(
+            username="operador"
+        )
+
+        cls.supervisor = User.objects.get(
+            username="supervisor"
+        )
+
+        cls.management = User.objects.get(
+            username="gerencia"
+        )
+
+        cls.internal = Warehouse.objects.get(
+            code="WH-INT"
+        )
+
+        cls.external = Warehouse.objects.get(
+            code="WH-EXT"
+        )
+
+        cls.product = Product.objects.get(
+            code="FC12N"
+        )
+
+        cls.url = reverse(
+            "inventory:stock_report"
+        )
+
+        cls.export_url = reverse(
+            "inventory:stock_export"
+        )
+
+    def setUp(self):
+
+        self.client.force_login(
+            self.supervisor
+        )
+
+    def test_report_shows_positive_stock(self):
+
+        rows = get_stock_rows()
+
+        result = {
+            (
+                row["warehouse_code"],
+                row["product_code"],
+            ): row["total"]
+            for row in rows
+        }
+
+        self.assertEqual(
+            result,
+            {
+                ("WH-INT", "FREN"): Decimal("20"),
+                ("WH-EXT", "FC12N"): Decimal("24"),
+            },
+        )
+
+    def test_report_includes_zero_balances(self):
+
+        rows = get_stock_rows(
+            show_zero=True
+        )
+
+        self.assertEqual(
+            len(rows),
+            5,
+        )
+
+        zero_rows = [
+            row
+            for row in rows
+            if row["total"] == 0
+        ]
+
+        self.assertEqual(
+            len(zero_rows),
+            3,
+        )
+
+    def test_report_filters_warehouse_and_product(self):
+
+        response = self.client.get(
+            self.url,
+            {
+                "warehouse": self.external.pk,
+                "product": self.product.pk,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        rows = response.context["rows"]
+
+        self.assertEqual(len(rows), 1)
+
+        self.assertEqual(
+            rows[0]["total"],
+            Decimal("24"),
+        )
+
+        self.assertEqual(
+            rows[0]["warehouse_code"],
+            "WH-EXT",
+        )
+
+        self.assertEqual(
+            rows[0]["product_code"],
+            "FC12N",
+        )
+
+    def test_report_groups_multiple_pallets(self):
+
+        pallet = Pallet.objects.create(
+            code="T-STOCK-TEST",
+            product=self.product,
+        )
+
+        register_movement(
+            movement_type=(
+                StockMovement.MovementType.RECEIPT
+            ),
+            pallet=pallet,
+            quantity=Decimal("6"),
+            destination_warehouse=self.external,
+            movement_at=timezone.now(),
+            user=self.operator,
+            idempotency_key=uuid.uuid4(),
+        )
+
+        rows = get_stock_rows(
+            warehouse=self.external,
+            product=self.product,
+        )
+
+        self.assertEqual(
+            len(rows),
+            1,
+        )
+
+        self.assertEqual(
+            rows[0]["total"],
+            Decimal("30"),
+        )
+
+    def test_management_can_view_and_export(self):
+
+        self.client.force_login(
+            self.management
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        response = self.client.get(
+            self.export_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+    def test_operator_cannot_view_or_export(self):
+
+        self.client.force_login(
+            self.operator
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            response.status_code,
+            403,
+        )
+
+        response = self.client.get(
+            self.export_url
+        )
+
+        self.assertEqual(
+            response.status_code,
+            403,
+        )
+
+    def test_report_requires_login(self):
+
+        self.client.logout()
+
+        for url in (self.url, self.export_url):
+
+            response = self.client.get(url)
+
+            self.assertEqual(
+                response.status_code,
+                302,
+            )
+
+    def test_excel_export_preserves_filters(self):
+
+        response = self.client.get(
+            self.export_url,
+            {
+                "warehouse": self.external.pk,
+                "product": self.product.pk,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        self.assertEqual(
+            response["Content-Disposition"],
+            'attachment; filename="existencias.xlsx"',
+        )
+
+        self.assertEqual(
+            response["Content-Type"],
+            "application/vnd.openxmlformats-"
+            "officedocument.spreadsheetml.sheet",
+        )
+
+        workbook = load_workbook(
+            BytesIO(response.content)
+        )
+
+        sheet = workbook["Existencias"]
+
+        self.assertEqual(
+            sheet.max_row,
+            2,
+        )
+
+        self.assertEqual(
+            sheet["A1"].value,
+            "Código almacén",
+        )
+
+        self.assertEqual(
+            sheet["A2"].value,
+            "WH-EXT",
+        )
+
+        self.assertEqual(
+            sheet["C2"].value,
+            "FC12N",
+        )
+
+        self.assertEqual(
+            sheet["E2"].value,
+            24,
+        )
+
+        self.assertEqual(
+            sheet["E2"].data_type,
+            "n",
+        )
+
+        workbook.close()
+
+    def test_invalid_filters_are_rejected(self):
+
+        data = {
+            "warehouse": "invalid",
+        }
+
+        response = self.client.get(
+            self.url,
+            data,
+        )
+
+        self.assertIn(
+            "warehouse",
+            response.context["form"].errors,
+        )
+
+        self.assertEqual(
+            response.context["rows"],
+            [],
+        )
+
+        response = self.client.get(
+            self.export_url,
+            data,
+        )
+
+        self.assertEqual(
+            response.status_code,
+            400,
+        )
+
+    def test_excel_preserves_text_as_text(self):
+
+        Product.objects.filter(
+            pk=self.product.pk
+        ).update(
+            name="=1+1"
+        )
+
+        response = self.client.get(
+            self.export_url,
+            {
+                "product": self.product.pk,
+            },
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+        )
+
+        workbook = load_workbook(
+            BytesIO(response.content)
+        )
+
+        sheet = workbook["Existencias"]
+
+        self.assertEqual(
+            sheet["D2"].value,
+            "=1+1",
+        )
+
+        self.assertEqual(
+            sheet["D2"].data_type,
+            "s",
+        )
+
+        workbook.close()

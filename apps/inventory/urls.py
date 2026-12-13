@@ -61,4 +61,16 @@ urlpatterns = [
         views.kardex,
         name="kardex",
     ),
+
+    path(
+        "stock/",
+        views.stock_report,
+        name="stock_report",
+    ),
+
+    path(
+        "stock/export/",
+        views.stock_export,
+        name="stock_export",
+    ),
 ]

@@ -29,6 +29,16 @@ from apps.accounts.roles import MANAGEMENT
 from .forms import KardexFilterForm
 from .reports import get_kardex_rows
 
+from django.http import (
+    HttpResponse,
+    HttpResponseBadRequest,
+)
+
+from .forms import StockReportFilterForm
+
+from .reports import get_stock_rows
+
+from .exports import build_stock_workbook
 
 @login_required
 def movement_create(request):
@@ -514,3 +524,80 @@ def kardex(request):
             "unit_label": unit_label,
         },
     )
+
+@login_required
+def stock_report(request):
+
+    if not has_role(
+        request.user,
+        SUPERVISOR,
+        MANAGEMENT,
+    ):
+
+        raise PermissionDenied(
+            "No tienes permiso para consultar existencias."
+        )
+
+    form = StockReportFilterForm(
+        request.GET
+    )
+
+    rows = []
+
+    if form.is_valid():
+
+        rows = get_stock_rows(
+            **form.cleaned_data
+        )
+
+    return render(
+        request,
+        "inventory/stock_report.html",
+        {
+            "form": form,
+            "rows": rows,
+        },
+    )
+
+@login_required
+def stock_export(request):
+
+    if not has_role(
+        request.user,
+        SUPERVISOR,
+        MANAGEMENT,
+    ):
+
+        raise PermissionDenied(
+            "No tienes permiso para exportar existencias."
+        )
+
+    form = StockReportFilterForm(
+        request.GET
+    )
+
+    if not form.is_valid():
+
+        return HttpResponseBadRequest(
+            "Los filtros de exportación no son válidos."
+        )
+
+    rows = get_stock_rows(
+        **form.cleaned_data
+    )
+
+    content = build_stock_workbook(rows)
+
+    response = HttpResponse(
+        content,
+        content_type=(
+            "application/vnd.openxmlformats-"
+            "officedocument.spreadsheetml.sheet"
+        ),
+    )
+
+    response["Content-Disposition"] = (
+        'attachment; filename="existencias.xlsx"'
+    )
+
+    return response
