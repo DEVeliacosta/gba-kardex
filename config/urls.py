@@ -26,4 +26,9 @@ urlpatterns = [
         name="home",
     ),
 
+    path(
+    "orders/",
+    include("apps.orders.urls"),
+    ),
+
 ]

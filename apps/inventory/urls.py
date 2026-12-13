@@ -14,4 +14,46 @@ urlpatterns = [
         name="movement_create",
     ),
 
+    path(
+        "products/",
+        views.product_list,
+        name="product_list",
+    ),
+
+    path(
+        "products/create/",
+        views.product_form,
+        name="product_create",
+    ),
+
+    path(
+        "products/<int:pk>/edit/",
+        views.product_form,
+        name="product_edit",
+    ),
+
+    path(
+        "warehouses/",
+        views.warehouse_list,
+        name="warehouse_list",
+    ),
+
+    path(
+        "warehouses/create/",
+        views.warehouse_form,
+        name="warehouse_create",
+    ),
+
+    path(
+        "warehouses/<int:pk>/edit/",
+        views.warehouse_form,
+        name="warehouse_edit",
+    ),
+
+    path(
+        "pallets/",
+        views.pallet_list,
+        name="pallet_list",
+    ),
+
 ]

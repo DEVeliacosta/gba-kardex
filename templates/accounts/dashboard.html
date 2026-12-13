@@ -140,6 +140,12 @@
                     Consultar órdenes y su estado de surtido.
                 </p>
 
+                <a href="{% url 'orders:order_list' %}"
+                    class="btn btn-primary">
+
+                        Consultar órdenes
+
+                </a>
             </div>
 
         </div>
@@ -159,8 +165,33 @@
                 <h5>Catálogos</h5>
 
                 <p class="text-secondary">
-                    Administrar productos y almacenes.
+                    Administrar productos, almacenes y tarimas.
                 </p>
+
+                <div class="d-flex flex-wrap gap-2">
+
+                    <a href="{% url 'inventory:product_list' %}"
+                    class="btn btn-outline-primary">
+
+                        Productos
+
+                    </a>
+
+                    <a href="{% url 'inventory:warehouse_list' %}"
+                    class="btn btn-outline-primary">
+
+                        Almacenes
+
+                    </a>
+
+                    <a href="{% url 'inventory:pallet_list' %}"
+                    class="btn btn-outline-primary">
+
+                        Tarimas
+
+                    </a>
+
+                </div>
 
             </div>
 

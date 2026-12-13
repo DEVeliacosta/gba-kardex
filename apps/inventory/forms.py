@@ -191,4 +191,254 @@ class MovementForm(forms.Form):
             "step": "0.001",
             "inputmode": "decimal",
         })
-    
+
+    def clean(self):
+
+        cleaned_data = super().clean()
+
+        movement_type = cleaned_data.get(
+            "movement_type"
+        )
+
+        if not movement_type:
+            return cleaned_data
+
+        pallet = cleaned_data.get("pallet")
+
+        new_pallet_code = cleaned_data.get(
+            "new_pallet_code"
+        )
+
+        product = cleaned_data.get("product")
+
+        incoming_types = {
+            MovementType.RECEIPT,
+            MovementType.PRODUCTION_IN,
+            MovementType.IQF_IN,
+            MovementType.ADJUSTMENT_IN,
+        }
+
+        outgoing_types = {
+            MovementType.PRODUCTION_OUT,
+            MovementType.SHIPMENT,
+            MovementType.ADJUSTMENT_OUT,
+        }
+
+        production_types = {
+            MovementType.PRODUCTION_IN,
+            MovementType.PRODUCTION_OUT,
+        }
+
+        adjustment_types = {
+            MovementType.ADJUSTMENT_IN,
+            MovementType.ADJUSTMENT_OUT,
+        }
+
+        if pallet and (new_pallet_code or product):
+
+            self.add_error(
+                "pallet",
+                "Selecciona una tarima existente o crea una nueva.",
+            )
+
+        elif not pallet:
+
+            if movement_type not in incoming_types:
+
+                self.add_error(
+                    "pallet",
+                    "Debes seleccionar una tarima existente.",
+                )
+
+            else:
+
+                if not new_pallet_code:
+
+                    self.add_error(
+                        "new_pallet_code",
+                        "Ingresa el código de la nueva tarima.",
+                    )
+
+                if not product:
+
+                    self.add_error(
+                        "product",
+                        "Selecciona el producto.",
+                    )
+
+        if movement_type in incoming_types:
+
+            cleaned_data["source_warehouse"] = None
+
+            if not cleaned_data.get(
+                "destination_warehouse"
+            ):
+
+                self.add_error(
+                    "destination_warehouse",
+                    "Selecciona el almacén de destino.",
+                )
+
+        elif movement_type in outgoing_types:
+
+            cleaned_data["destination_warehouse"] = None
+
+            if not cleaned_data.get(
+                "source_warehouse"
+            ):
+
+                self.add_error(
+                    "source_warehouse",
+                    "Selecciona el almacén de origen.",
+                )
+
+        elif movement_type == MovementType.TRANSFER:
+
+            if not cleaned_data.get(
+                "source_warehouse"
+            ):
+
+                self.add_error(
+                    "source_warehouse",
+                    "Selecciona el almacén de origen.",
+                )
+
+            if not cleaned_data.get(
+                "destination_warehouse"
+            ):
+
+                self.add_error(
+                    "destination_warehouse",
+                    "Selecciona el almacén de destino.",
+                )
+
+        elif movement_type == MovementType.DETECTOR:
+
+            source = cleaned_data.get(
+                "source_warehouse"
+            )
+
+            if not source:
+
+                self.add_error(
+                    "source_warehouse",
+                    "Selecciona el almacén de inspección.",
+                )
+
+            cleaned_data["destination_warehouse"] = (
+                source
+            )
+
+        if movement_type == MovementType.IQF_IN:
+
+            cleaned_data["movement_at"] = None
+
+        elif not cleaned_data.get("movement_at"):
+
+            self.add_error(
+                "movement_at",
+                "Ingresa la fecha y hora operativa.",
+            )
+
+        if movement_type == MovementType.SHIPMENT:
+
+            if not cleaned_data.get(
+                "purchase_order"
+            ):
+
+                self.add_error(
+                    "purchase_order",
+                    "Selecciona una orden del cliente.",
+                )
+
+        else:
+
+            cleaned_data["purchase_order"] = None
+
+        if movement_type in production_types:
+
+            if not cleaned_data.get(
+                "production_reference"
+            ):
+
+                self.add_error(
+                    "production_reference",
+                    "Ingresa la referencia de producción.",
+                )
+
+        else:
+
+            cleaned_data["production_reference"] = ""
+
+        if movement_type in adjustment_types:
+
+            if not cleaned_data.get("reason"):
+
+                self.add_error(
+                    "reason",
+                    "Ingresa el motivo del ajuste.",
+                )
+
+        else:
+
+            cleaned_data["reason"] = ""
+
+        return cleaned_data
+
+class BootstrapModelForm(forms.ModelForm):
+
+    def __init__(self, *args, **kwargs):
+
+        super().__init__(*args, **kwargs)
+
+        for field in self.fields.values():
+
+            if isinstance(field.widget, forms.CheckboxInput):
+
+                field.widget.attrs["class"] = (
+                    "form-check-input"
+                )
+
+            elif isinstance(field.widget, forms.Select):
+
+                field.widget.attrs["class"] = (
+                    "form-select"
+                )
+
+            else:
+
+                field.widget.attrs["class"] = (
+                    "form-control"
+                )
+
+
+class ProductForm(BootstrapModelForm):
+
+    class Meta:
+
+        model = Product
+
+        fields = [
+            "code",
+            "name",
+            "cut",
+            "size",
+            "sugar",
+            "presentation",
+            "unit",
+            "is_active",
+        ]
+
+
+class WarehouseForm(BootstrapModelForm):
+
+    class Meta:
+
+        model = Warehouse
+
+        fields = [
+            "code",
+            "name",
+            "warehouse_type",
+            "is_active",
+        ]

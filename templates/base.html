@@ -69,7 +69,7 @@
 
         {% for message in messages %}
 
-        <div class="alert alert-info" role="alert">
+        <div class="alert alert-{{ message.tags|default:'info' }}" role="alert">
             {{ message }}
         </div>
 

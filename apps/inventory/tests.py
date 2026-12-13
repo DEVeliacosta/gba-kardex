@@ -19,6 +19,8 @@ from apps.accounts.roles import (
     MANAGEMENT,
 )
 
+from apps.accounts.roles import SUPERVISOR
+
 
 class StockMovementTests(TestCase):
 
@@ -362,3 +364,68 @@ class MovementCaptureTests(TestCase):
             StockMovement.objects.count(),
             0,
         )
+
+class CatalogTests(TestCase):
+
+    def setUp(self):
+
+        self.user = get_user_model().objects.create_user(
+            username="catalog_supervisor",
+            password="test_password",
+        )
+
+        group = Group.objects.create(
+            name=SUPERVISOR
+        )
+
+        self.user.groups.add(group)
+
+        self.client.force_login(self.user)
+
+    def test_supervisor_can_create_product(self):
+
+        response = self.client.post(
+            reverse("inventory:product_create"),
+            {
+                "code": "CAT-TEST",
+                "name": "Producto de catálogo",
+                "cut": Product.Cut.FRESH,
+                "size": "",
+                "sugar": Product.Sugar.NATURAL,
+                "presentation": Product.Presentation.BULK,
+                "unit": Product.Unit.KG,
+                "is_active": "on",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("inventory:product_list"),
+        )
+
+        self.assertTrue(
+            Product.objects.filter(
+                code="CAT-TEST"
+            ).exists()
+        )
+
+    def test_operator_cannot_access_catalogs(self):
+
+        user = get_user_model().objects.create_user(
+            username="catalog_operator",
+            password="test_password",
+        )
+
+        group = Group.objects.create(
+            name=OPERATOR
+        )
+
+        user.groups.add(group)
+
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("inventory:product_list")
+        )
+
+        self.assertEqual(response.status_code, 403)
