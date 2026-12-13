@@ -37,6 +37,18 @@ from apps.orders.models import PurchaseOrder
 
 from .forms import MovementForm
 
+from datetime import timedelta
+
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
+
+from apps.orders.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+)
+
+from apps.production.models import ProductionProcess
+
 class StockMovementTests(TestCase):
 
     def setUp(self):
@@ -1163,6 +1175,821 @@ class ShipmentSelectorTests(TestCase):
 
         self.assertTrue(
             response.context["form"].non_field_errors()
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+class BusinessRuleTests(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+
+        call_command(
+            "seed_demo",
+            stdout=StringIO(),
+        )
+
+        User = get_user_model()
+
+        cls.operator = User.objects.get(
+            username="operador"
+        )
+
+        cls.supervisor = User.objects.get(
+            username="supervisor"
+        )
+
+        cls.fresh_pallet = Pallet.objects.get(
+            code="T-001"
+        )
+
+        cls.iqf_pallet = Pallet.objects.get(
+            code="T-090"
+        )
+
+        cls.semi_pallet = Pallet.objects.get(
+            code="T-101"
+        )
+
+        cls.finished_pallet = Pallet.objects.get(
+            code="T-102"
+        )
+
+        cls.fresh = Warehouse.objects.get(
+            code="WH-FRESH"
+        )
+
+        cls.semi = Warehouse.objects.get(
+            code="WH-SEMI"
+        )
+
+        cls.internal = Warehouse.objects.get(
+            code="WH-INT"
+        )
+
+        cls.external = Warehouse.objects.get(
+            code="WH-EXT"
+        )
+
+        cls.order = PurchaseOrder.objects.get(
+            number="PO-310"
+        )
+
+    def register(
+        self,
+        movement_type,
+        pallet,
+        quantity,
+        **kwargs,
+    ):
+
+        kwargs.setdefault("user", self.operator)
+
+        kwargs.setdefault(
+            "idempotency_key",
+            uuid.uuid4(),
+        )
+
+        kwargs.setdefault(
+            "movement_at",
+            timezone.now(),
+        )
+
+        return register_movement(
+            movement_type=movement_type,
+            pallet=pallet,
+            quantity=quantity,
+            **kwargs,
+        )
+
+    def get_quantity(self, pallet, warehouse):
+
+        balance = StockBalance.objects.filter(
+            pallet=pallet,
+            warehouse=warehouse,
+        ).first()
+
+        if balance is None:
+            return Decimal("0")
+
+        return balance.quantity
+
+    def start_process(self):
+
+        started_at = timezone.now()
+
+        self.register(
+            StockMovement.MovementType.RECEIPT,
+            self.fresh_pallet,
+            100,
+            destination_warehouse=self.fresh,
+            movement_at=(
+                started_at - timedelta(minutes=10)
+            ),
+        )
+
+        movement = self.register(
+            StockMovement.MovementType.PRODUCTION_OUT,
+            self.fresh_pallet,
+            100,
+            source_warehouse=self.fresh,
+            production_reference="PROD-AUDIT-001",
+            movement_at=started_at,
+        )
+
+        return movement, started_at
+
+    def test_production_out_sets_start_time(self):
+
+        movement, started_at = self.start_process()
+
+        process = ProductionProcess.objects.get(
+            reference="PROD-AUDIT-001"
+        )
+
+        self.assertEqual(
+            process.started_at,
+            started_at,
+        )
+
+        self.assertEqual(
+            movement.movement_at,
+            process.started_at,
+        )
+
+        self.assertEqual(
+            movement.production_process_id,
+            process.pk,
+        )
+
+        self.assertIsNone(
+            process.finished_at
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.fresh_pallet,
+                self.fresh,
+            ),
+            Decimal("0"),
+        )
+
+    def test_production_in_sets_finish_time(self):
+
+        _, started_at = self.start_process()
+
+        finished_at = (
+            started_at + timedelta(hours=2)
+        )
+
+        movement = self.register(
+            StockMovement.MovementType.PRODUCTION_IN,
+            self.finished_pallet,
+            10,
+            destination_warehouse=self.internal,
+            production_reference="PROD-AUDIT-001",
+            movement_at=finished_at,
+        )
+
+        process = ProductionProcess.objects.get(
+            reference="PROD-AUDIT-001"
+        )
+
+        self.assertEqual(
+            process.finished_at,
+            finished_at,
+        )
+
+        self.assertEqual(
+            movement.movement_at,
+            process.finished_at,
+        )
+
+        self.assertTrue(
+            process.is_finished
+        )
+
+        self.assertEqual(
+            process.duration,
+            timedelta(hours=2),
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.internal,
+            ),
+            Decimal("10"),
+        )
+
+    def test_inconsistent_production_times_are_rejected(self):
+
+        _, started_at = self.start_process()
+
+        finished_at = (
+            started_at + timedelta(hours=2)
+        )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.PRODUCTION_IN,
+                self.finished_pallet,
+                10,
+                destination_warehouse=self.internal,
+                production_reference="PROD-AUDIT-001",
+                movement_at=(
+                    started_at - timedelta(minutes=1)
+                ),
+            )
+
+        process = ProductionProcess.objects.get(
+            reference="PROD-AUDIT-001"
+        )
+
+        self.assertIsNone(
+            process.finished_at
+        )
+
+        self.register(
+            StockMovement.MovementType.PRODUCTION_IN,
+            self.finished_pallet,
+            10,
+            destination_warehouse=self.internal,
+            production_reference="PROD-AUDIT-001",
+            movement_at=finished_at,
+        )
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.PRODUCTION_IN,
+                self.finished_pallet,
+                5,
+                destination_warehouse=self.internal,
+                production_reference="PROD-AUDIT-001",
+                movement_at=(
+                    finished_at + timedelta(minutes=30)
+                ),
+            )
+
+        process.refresh_from_db()
+
+        self.assertEqual(
+            process.finished_at,
+            finished_at,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.internal,
+            ),
+            Decimal("10"),
+        )
+
+    def test_iqf_operational_time_rules(self):
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.IQF_IN,
+                self.iqf_pallet,
+                5,
+                destination_warehouse=self.internal,
+                movement_at=timezone.now(),
+            )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.iqf_pallet,
+                self.internal,
+            ),
+            Decimal("20"),
+        )
+
+        movement = self.register(
+            StockMovement.MovementType.IQF_IN,
+            self.iqf_pallet,
+            5,
+            destination_warehouse=self.internal,
+            movement_at=None,
+        )
+
+        self.assertIsNone(
+            movement.movement_at
+        )
+
+        self.assertIsNotNone(
+            movement.created_at
+        )
+
+        started_at = timezone.now()
+
+        outgoing = self.register(
+            StockMovement.MovementType.PRODUCTION_OUT,
+            self.iqf_pallet,
+            5,
+            source_warehouse=self.internal,
+            production_reference="PROD-IQF-AUDIT",
+            movement_at=started_at,
+        )
+
+        self.assertEqual(
+            outgoing.production_process.started_at,
+            started_at,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.iqf_pallet,
+                self.internal,
+            ),
+            Decimal("20"),
+        )
+
+    def test_semi_finished_can_return_to_production(self):
+
+        _, started_at = self.start_process()
+
+        finished_at = (
+            started_at + timedelta(hours=2)
+        )
+
+        self.register(
+            StockMovement.MovementType.PRODUCTION_IN,
+            self.semi_pallet,
+            50,
+            destination_warehouse=self.semi,
+            production_reference="PROD-AUDIT-001",
+            movement_at=finished_at,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.semi_pallet,
+                self.semi,
+            ),
+            Decimal("50"),
+        )
+
+        semi_rows = get_stock_rows(
+            warehouse=self.semi,
+            product=self.semi_pallet.product,
+        )
+
+        self.assertEqual(
+            semi_rows[0]["total"],
+            Decimal("50"),
+        )
+
+        for warehouse in (
+            self.internal,
+            self.external,
+        ):
+
+            self.assertEqual(
+                get_stock_rows(
+                    warehouse=warehouse,
+                    product=self.semi_pallet.product,
+                ),
+                [],
+            )
+
+        returned_at = (
+            finished_at + timedelta(hours=1)
+        )
+
+        movement = self.register(
+            StockMovement.MovementType.PRODUCTION_OUT,
+            self.semi_pallet,
+            50,
+            source_warehouse=self.semi,
+            production_reference="PROD-SEMI-AUDIT",
+            movement_at=returned_at,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.semi_pallet,
+                self.semi,
+            ),
+            Decimal("0"),
+        )
+
+        self.assertEqual(
+            movement.production_process.started_at,
+            returned_at,
+        )
+
+        self.assertIsNone(
+            movement.production_process.finished_at
+        )
+
+    def test_shipment_with_insufficient_stock(self):
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.SHIPMENT,
+                self.finished_pallet,
+                30,
+                source_warehouse=self.external,
+                purchase_order=self.order,
+            )
+
+        self.order.refresh_from_db()
+
+        self.assertEqual(
+            self.order.status,
+            PurchaseOrder.Status.OPEN,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("24"),
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+    def test_cancelled_order_rejects_shipments(self):
+
+        self.client.force_login(
+            self.supervisor
+        )
+
+        response = self.client.post(
+            reverse(
+                "orders:order_cancel",
+                args=[self.order.pk],
+            )
+        )
+
+        self.assertEqual(
+            response.status_code,
+            302,
+        )
+
+        self.order.refresh_from_db()
+
+        self.assertEqual(
+            self.order.status,
+            PurchaseOrder.Status.CANCELLED,
+        )
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.SHIPMENT,
+                self.finished_pallet,
+                10,
+                source_warehouse=self.external,
+                purchase_order=self.order,
+            )
+
+        self.assertTrue(
+            PurchaseOrder.objects.filter(
+                pk=self.order.pk
+            ).exists()
+        )
+
+        self.assertEqual(
+            self.order.lines.count(),
+            1,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("24"),
+        )
+
+    def test_partial_and_complete_order_fulfillment(self):
+
+        self.register(
+            StockMovement.MovementType.SHIPMENT,
+            self.finished_pallet,
+            10,
+            source_warehouse=self.external,
+            purchase_order=self.order,
+        )
+
+        self.order.refresh_from_db()
+
+        self.assertEqual(
+            self.order.status,
+            PurchaseOrder.Status.OPEN,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("14"),
+        )
+
+        self.register(
+            StockMovement.MovementType.ADJUSTMENT_IN,
+            self.finished_pallet,
+            6,
+            destination_warehouse=self.external,
+            user=self.supervisor,
+            reason="Ajuste de prueba automatizada",
+        )
+
+        self.register(
+            StockMovement.MovementType.SHIPMENT,
+            self.finished_pallet,
+            20,
+            source_warehouse=self.external,
+            purchase_order=self.order,
+        )
+
+        self.order.refresh_from_db()
+
+        self.assertEqual(
+            self.order.status,
+            PurchaseOrder.Status.FULFILLED,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("0"),
+        )
+
+    def test_shipment_cannot_exceed_requested_quantity(self):
+
+        order = PurchaseOrder.objects.create(
+            number="PO-AUDIT-001",
+            customer="Cliente de prueba",
+        )
+
+        PurchaseOrderLine.objects.create(
+            order=order,
+            product=self.finished_pallet.product,
+            quantity=Decimal("5"),
+        )
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.SHIPMENT,
+                self.finished_pallet,
+                6,
+                source_warehouse=self.external,
+                purchase_order=order,
+            )
+
+        order.refresh_from_db()
+
+        self.assertEqual(
+            order.status,
+            PurchaseOrder.Status.OPEN,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("24"),
+        )
+    def test_order_with_shipments_cannot_be_cancelled(self):
+
+        self.register(
+            StockMovement.MovementType.SHIPMENT,
+            self.finished_pallet,
+            10,
+            source_warehouse=self.external,
+            purchase_order=self.order,
+        )
+
+        self.client.force_login(
+            self.supervisor
+        )
+
+        response = self.client.post(
+            reverse(
+                "orders:order_cancel",
+                args=[self.order.pk],
+            )
+        )
+
+        self.assertEqual(
+            response.status_code,
+            302,
+        )
+
+        self.order.refresh_from_db()
+
+        self.assertEqual(
+            self.order.status,
+            PurchaseOrder.Status.OPEN,
+        )
+
+        self.assertEqual(
+            StockMovement.objects.filter(
+                purchase_order=self.order,
+                movement_type=(
+                    StockMovement.MovementType.SHIPMENT
+                ),
+            ).count(),
+            1,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("14"),
+        )
+    def test_adjustments_require_role_and_reason(self):
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(PermissionDenied):
+
+            self.register(
+                StockMovement.MovementType.ADJUSTMENT_OUT,
+                self.finished_pallet,
+                4,
+                source_warehouse=self.external,
+                reason="Ajuste sin autorización",
+            )
+
+        with self.assertRaises(ValidationError):
+
+            self.register(
+                StockMovement.MovementType.ADJUSTMENT_OUT,
+                self.finished_pallet,
+                4,
+                source_warehouse=self.external,
+                user=self.supervisor,
+                reason="",
+            )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count,
+        )
+
+        movement = self.register(
+            StockMovement.MovementType.ADJUSTMENT_OUT,
+            self.finished_pallet,
+            4,
+            source_warehouse=self.external,
+            user=self.supervisor,
+            reason="Corrección por conteo físico",
+        )
+
+        self.assertEqual(
+            movement.created_by_id,
+            self.supervisor.pk,
+        )
+
+        self.assertIsNotNone(
+            movement.created_at
+        )
+
+        self.assertTrue(
+            timezone.is_aware(
+                movement.created_at
+            )
+        )
+
+        self.assertEqual(
+            movement.reason,
+            "Corrección por conteo físico",
+        )
+
+        self.assertEqual(
+            StockMovement.objects.count(),
+            initial_count + 1,
+        )
+
+        self.assertEqual(
+            self.get_quantity(
+                self.finished_pallet,
+                self.external,
+            ),
+            Decimal("20"),
+        )
+
+class MovementHistoryTests(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+
+        call_command(
+            "seed_demo",
+            stdout=StringIO(),
+        )
+
+        cls.movement = StockMovement.objects.get(
+            pallet__code="T-001",
+            movement_type=(
+                StockMovement.MovementType.RECEIPT
+            ),
+        )
+
+    def test_registered_movement_cannot_be_modified(self):
+
+        original_quantity = (
+            self.movement.quantity
+        )
+
+        with self.assertRaises(IntegrityError):
+
+            with transaction.atomic():
+
+                StockMovement.objects.filter(
+                    pk=self.movement.pk
+                ).update(
+                    quantity=Decimal("999")
+                )
+
+        self.movement.refresh_from_db()
+
+        self.assertEqual(
+            self.movement.quantity,
+            original_quantity,
+        )
+
+    def test_registered_movement_cannot_be_deleted(self):
+
+        initial_count = (
+            StockMovement.objects.count()
+        )
+
+        with self.assertRaises(IntegrityError):
+
+            with transaction.atomic():
+
+                StockMovement.objects.filter(
+                    pk=self.movement.pk
+                ).delete()
+
+        self.assertTrue(
+            StockMovement.objects.filter(
+                pk=self.movement.pk
+            ).exists()
         )
 
         self.assertEqual(
