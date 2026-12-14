@@ -24,3 +24,6 @@ media/
 
 # Logs
 *.log
+
+.env.production
+staticfiles/

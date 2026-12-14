@@ -1,5 +1,5 @@
 .git
-.env
+.env*
 .venv
 venv
 __pycache__
@@ -9,5 +9,5 @@ __pycache__
 .idea
 db.sqlite3
 .pytest_cache
-staticfiles
-media
+staticfiles/
+media/
