@@ -4,6 +4,58 @@ Módulo web de control de inventario desarrollado como parte de la prueba técni
 
 **Autor:** Elías Cabrera Acosta
 
+## Demostración pública
+
+El sistema cuenta con un entorno de demostración desplegado en un servidor VPS de Hostinger.
+
+**URL:** https://srv2273453.hstgr.cloud
+USER:evaluador
+PASSWORD:GbaDemo2026.
+
+El acceso está protegido mediante una autenticación adicional en Nginx. Las credenciales serán proporcionadas de manera privada a los evaluadores.
+
+Una vez autorizado el acceso, será posible utilizar los tres perfiles de usuario del sistema: Operador, Supervisor y Gerencia.
+
+## Organización del repositorio
+
+El repositorio se encuentra organizado en dos ramas:
+
+| Rama | Propósito |
+|---|---|
+| `main` | Código principal, instalación local, pruebas automatizadas y documentación técnica. |
+| `deploy/hostinger` | Configuración adicional necesaria para el despliegue público de la aplicación. |
+
+La rama `main` es la recomendada para descargar, revisar y ejecutar el proyecto en un entorno local.
+
+La rama `deploy/hostinger` incorpora la configuración específica del servidor, manteniendo las funcionalidades y reglas de negocio del sistema.
+
+## Infraestructura del despliegue
+
+- Hostinger VPS KVM 1.
+- Ubuntu 26.04 LTS.
+- Docker y Docker Compose.
+- Django y Gunicorn.
+- PostgreSQL 16.
+- WhiteNoise para archivos estáticos.
+- Nginx como proxy inverso.
+- Certificado HTTPS mediante Let's Encrypt.
+- Firewall UFW.
+
+### Seguridad del entorno público
+
+- Variables de entorno independientes.
+- Modo DEBUG desactivado.
+- Comunicación cifrada mediante HTTPS.
+- Autenticación adicional mediante Nginx.
+- PostgreSQL sin exposición directa a Internet.
+- Puerto de Gunicorn limitado a localhost.
+- Credenciales sensibles excluidas del repositorio y de las imágenes Docker.
+- Renovación automática del certificado HTTPS.
+
+La configuración específica del despliegue se encuentra en los archivos `config/settings_production.py` y `docker-compose.production.yml` de la rama `deploy/hostinger`.
+
+El servidor está destinado exclusivamente a la evaluación técnica y utiliza datos de demostración. No representa una implementación productiva definitiva.
+
 ## Descripción
 
 GBA Kardex permite registrar, consultar y controlar los movimientos de productos por tarima y almacén, manteniendo las existencias actualizadas y un historial de operaciones trazable.

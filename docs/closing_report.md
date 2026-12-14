@@ -14,6 +14,11 @@ Implementé controles de acceso por roles, validaciones de negocio, transaccione
 
 Realicé pruebas automatizadas y manuales, incluyendo escenarios de concurrencia y una instalación desde cero. Los datos de ejemplo fueron procesados correctamente, obteniendo nueve movimientos válidos, un embarque rechazado por existencia insuficiente y los saldos finales esperados.
 
+Adicionalmente, se desplegó la aplicación en un servidor VPS de Hostinger y autenticación adicional para restringir el acceso.
+
+Demostración: https://srv2273453.hstgr.cloud
+
+
 ### 2. ¿Qué faltó?
 
 La solución está preparada para una evaluación funcional en un entorno local, no para un despliegue productivo.
