@@ -369,3 +369,4 @@ Proyecto desarrollado para la evaluación técnica de GBA Alimentos.
 
 - [Modelo de base de datos y diagrama entidad-relación](docs/database.md)
 - [Arquitectura y flujo de operaciones](docs/architecture.md)
+- [Informe de cierre del proyecto](docs/closing_report.md)
